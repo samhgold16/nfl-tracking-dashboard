@@ -1,0 +1,487 @@
+/* style.css: brand styling for the dashboard (visualization/BRAND.md).
+   Colours are CSS variables that index.qmd sets from visualization/tokens.json, so no colour
+   value is written here. Fonts are the TTFs in visualization/fonts/. */
+
+@font-face { font-family: "Barlow"; font-weight: 400; src: url("../visualization/fonts/Barlow-Regular.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 500; src: url("../visualization/fonts/Barlow-Medium.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 600; src: url("../visualization/fonts/Barlow-SemiBold.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 700; src: url("../visualization/fonts/Barlow-Bold.ttf"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("../visualization/fonts/BarlowCondensed-Bold.ttf"); }
+@font-face { font-family: "DM Mono"; font-weight: 400; src: url("../visualization/fonts/DMMono-Regular.ttf"); }
+@font-face { font-family: "DM Mono"; font-weight: 500; src: url("../visualization/fonts/DMMono-Medium.ttf"); }
+
+/* ---- page, navbar, toolbar, cards -------------------------------------------------------- */
+
+body, .quarto-dashboard {
+  font-family: "Barlow", sans-serif;
+  background: var(--surface);
+  color: var(--ink);
+}
+.navbar {
+  background: var(--ink) !important;
+}
+.navbar .navbar-title, .navbar-brand, .navbar .navbar-title a {
+  color: var(--surface) !important;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.quarto-dashboard .toolbar {
+  background: var(--surface);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.quarto-dashboard .toolbar label, .quarto-dashboard .toolbar form {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.quarto-dashboard .card {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 4px;
+  box-shadow: none;
+}
+.quarto-dashboard .card-header, .panel-title {
+  background: transparent;
+  border-bottom: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding-bottom: 0;
+}
+
+/* Let each OJS output fill its card (Quarto stretches the card body, not Observable's wrapper).
+   Hidden outputs (e.g. the "t = 112" value behind viewof t) stay hidden and take no space. */
+.quarto-dashboard .card-body .observablehq.quarto-ojs-hide {
+  display: none;
+}
+.quarto-dashboard .card-body .observablehq:not(.quarto-ojs-hide) {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.quarto-dashboard .card-body .observablehq:not(.quarto-ojs-hide) > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Numbers that update or line up: tabular figures */
+.stat-value, .sb-score, .leaders-table .num, .playhead, .mono {
+  font-variant-numeric: tabular-nums;
+}
+.mono, .sb-mono {
+  font-family: "DM Mono", monospace;
+}
+
+/* ---- scoreboard ---------------------------------------------------------------------------- */
+
+/* In the toolbar, pushed to the right of the inputs */
+.quarto-dashboard .toolbar > .cell:has(.scoreboard), .toolbar div:has(> .scoreboard) {
+  margin-left: auto;
+}
+.scoreboard {
+  display: flex;
+  align-items: center;
+  gap: 4px 18px;
+  flex-wrap: wrap;
+  font-size: 16px;
+}
+.sb-team {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sb-abbr {
+  font-weight: 700;
+}
+.sb-score {
+  font-family: "DM Mono", monospace;
+  font-weight: 500;
+  font-size: 19px;
+}
+/* The team with the ball gets a small football mark */
+.sb-ball .sb-abbr::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ball);
+  vertical-align: middle;
+}
+.sb-item {
+  font-weight: 500;
+}
+.sb-dim {
+  color: var(--ink-2);
+}
+
+
+/* ---- film panel and playhead ------------------------------------------------------------------ */
+
+.film {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+.film-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--ink);
+  color: var(--surface);
+  border-radius: 3px;
+}
+.film-title {
+  font-weight: 600;
+  font-size: 18px;
+}
+.film-note {
+  font-size: 14px;
+  opacity: 0.7;
+}
+/* The clip fills the frame without stretching. The page sizes the frame to 16:9 (filmSplit in
+   index.qmd); when it can't, the leftover shows the card background, not a dark band. */
+.film-frame-video {
+  position: relative;
+  background: transparent;
+}
+.film-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: pointer;
+}
+.film-warning {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  font: 400 12px "DM Mono", monospace;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 2px;
+}
+.playhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 12px;
+}
+.playhead-sync {   /* the ?sync readout, on its own line under the scrubber */
+  flex-basis: 100%;
+  font: 400 12px "DM Mono", monospace;
+  color: var(--ink-2);
+}
+.playhead-button {
+  font: 600 14px "Barlow", sans-serif;
+  min-width: 70px;
+  padding: 4px 12px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--surface);
+}
+.playhead-track {
+  flex: 1;
+  position: relative;
+}
+.playhead-track input[type=range] {
+  width: 100%;
+  accent-color: var(--ink);
+}
+.playhead-marks {
+  position: relative;
+  height: 28px;
+  font: 400 11px "DM Mono", monospace;
+  color: var(--ink-2);
+}
+.playhead-marks span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.playhead-marks span.playhead-mark-end {
+  transform: translateX(-100%);
+}
+.playhead-marks span.playhead-mark-low {
+  top: 13px;
+}
+.playhead-marks span.playhead-mark-hidden {
+  visibility: hidden;
+}
+
+/* ---- field ------------------------------------------------------------------------------------ */
+
+.field-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- stat tiles: four columns split by thin rules ----------------------------------------------- */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: 100%;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 16px;
+  min-width: 0;
+  border-left: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.stat:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+.stat-label {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.stat-value {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.stat-value.mono {
+  font-weight: 400;
+}
+.stat-note {
+  color: var(--ink-2);
+  font-size: 14px;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+.dot-offense { background: var(--offense); }
+.dot-defense { background: var(--defense); }
+
+/* ---- leaderboard (BRAND.md §7: no vertical rules, numbers right-aligned) ------------------------ */
+
+.leaders-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 2px;
+}
+.leaders-when {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.leaders-table {
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.3;
+  border-collapse: collapse;
+}
+.leaders-table td {
+  padding: 1px 6px;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.leaders-table tr:first-child td {
+  border-top: none;
+}
+.leaders-table .num {
+  text-align: right;
+}
+.leaders-table .dim {
+  color: var(--ink-2);
+}
+
+/* ---- description and source line -------------------------------------------------------------- */
+
+.description {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 100%;
+}
+.description-text {
+  flex: 1;
+  font-size: 15px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.25;
+}
+.description-text.pending {
+  color: var(--ink-2);
+  font-style: italic;
+}
+.source {
+  font: 400 12px "DM Mono", monospace;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ---- focal speed strip, under the stat tiles ---------------------------------------------------- */
+
+.stats-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 56px;
+  gap: 8px;
+  height: 100%;
+}
+.speed-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  min-height: 0;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.speed-label {
+  flex: 0 0 150px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.speed-who {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.speed-plot {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: visible;
+}
+.speed-tick, .race-tick {
+  font: 400 11px "DM Mono", monospace;
+  fill: var(--ink-2);
+}
+.speed-best {
+  font: 600 12px "Barlow", sans-serif;
+  fill: var(--ink);
+  paint-order: stroke;          /* a halo in the background colour keeps it readable over the line */
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+/* ---- field hover tooltip ------------------------------------------------------------------------ */
+
+.field-tooltip {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 5px 9px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 18%, transparent);
+  font: 500 13px/1.35 "Barlow", sans-serif;
+  white-space: nowrap;
+}
+.field-tooltip[hidden] {
+  display: none;
+}
+.field-tooltip .tt-name {
+  font-weight: 600;
+}
+.field-tooltip .tt-dim {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+/* ---- Game page: the yards race and the final leaderboard ---------------------------------------- */
+
+.race {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 6px;
+}
+.race-title {
+  font-size: 18px;
+  font-weight: 600;
+}
+.race-sub {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.race-plot {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+.race-label {
+  font: 400 13px "Barlow", sans-serif;
+  fill: var(--ink-2);
+}
+.race-label-lead {
+  font-weight: 600;
+  fill: var(--ink);
+}
+.race-film {
+  cursor: pointer;
+}
+.race-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.race-key-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+.quarto-dashboard .card-body .observablehq > .race-table {
+  flex: 0 0 auto;          /* natural height: rows don't stretch to fill the card */
+}
+.race-table th {
+  padding: 0 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  text-align: left;
+}
+.race-table th.num {
+  text-align: right;
+}
+.race-table td {
+  padding: 5px 6px;
+  white-space: nowrap;
+}
+.race-table tbody tr:first-child td {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.race-table .race-first td {
+  font-weight: 600;
+}

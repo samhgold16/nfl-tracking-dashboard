@@ -1,0 +1,202 @@
+<!doctype html>
+<!--
+  Test page for dashboard/field.js with a made-up play (no real data, no AWS).
+  Serve the repo root over HTTP (browsers block fetch() from file://), then open
+  http://localhost:8000/dashboard/dev/field_demo.html
+    python3 -m http.server 8000
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field renderer demo</title>
+<style>
+  @font-face { font-family: "Barlow"; font-weight: 400; src: url("../../visualization/fonts/Barlow-Regular.ttf"); }
+  @font-face { font-family: "Barlow"; font-weight: 600; src: url("../../visualization/fonts/Barlow-SemiBold.ttf"); }
+  @font-face { font-family: "Barlow"; font-weight: 700; src: url("../../visualization/fonts/Barlow-Bold.ttf"); }
+  @font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("../../visualization/fonts/BarlowCondensed-Bold.ttf"); }
+  @font-face { font-family: "DM Mono"; font-weight: 400; src: url("../../visualization/fonts/DMMono-Regular.ttf"); }
+
+  /* Colours are set from tokens.json by the script below */
+  body { margin: 0; padding: 24px 16px; background: var(--surface); color: var(--ink);
+         font-family: "Barlow", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { font-weight: 600; font-size: 20px; margin: 0 0 4px; }
+  .subtitle { color: var(--ink-2); margin: 0 0 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 12px; }
+  .controls label { color: var(--ink-2); font-size: 14px; }
+  .controls input[type=range] { width: 220px; }
+  .clock { font-family: "DM Mono", monospace; font-variant-numeric: tabular-nums; min-width: 6ch; }
+  svg { display: block; width: 100%; height: auto; }
+  .source { font-family: "DM Mono", monospace; font-size: 12px; color: var(--ink-2); margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Field renderer: a made-up play</h1>
+  <p class="subtitle">No. 11 runs a go route against press coverage from No. 21 · 10 frames per second</p>
+
+  <div class="controls">
+    <button id="play">Play</button>
+    <input id="frame" type="range" min="0" value="0" aria-label="Frame">
+    <span class="clock" id="clock"></span>
+    <label>Theme <select id="theme"><option>broadcast</option><option>editorial</option></select></label>
+    <label>Detail <select id="detail"><option>minimal</option><option>full</option></select></label>
+    <label>View <select id="view">
+      <option value="los">around the ball</option><option value="full">whole field</option>
+    </select></label>
+  </div>
+
+  <svg id="field" role="img" aria-label="Animated field with players"></svg>
+  <p class="source" id="source"></p>
+</main>
+
+<script type="module">
+import { loadTokens, createField } from "../field.js";
+
+const tokens = await loadTokens("../../visualization/tokens.json");
+const root = document.documentElement.style;
+root.setProperty("--surface", tokens.color.surface);
+root.setProperty("--ink", tokens.color.ink);
+root.setProperty("--ink-2", tokens.color.ink_2);
+document.querySelector("#source").textContent = tokens.text.source_line_synthetic;
+
+const play = syntheticPlay();
+const field = createField(document.querySelector("#field"), tokens);
+field.setPlay(play);
+const frames = field.frameIds();
+
+const slider = document.querySelector("#frame");
+const clock = document.querySelector("#clock");
+const button = document.querySelector("#play");
+slider.max = frames.length - 1;
+
+// Playback time t is measured in frames and can be fractional (field.js interpolates).
+// In the dashboard, t will come from the video instead: snap_frame + (video time − snap time) × 10.
+const first = frames[0], last = frames[frames.length - 1];
+let t = first;
+let playing = false;
+
+// The latest event at or before each frame ("snap", "throw", ...), for the label next to the clock
+const EVENT_LABELS = { ball_snap: "snap", pass_forward: "throw", pass_outcome_caught: "catch",
+                       tackle: "tackle", out_of_bounds: "out of bounds", touchdown: "touchdown" };
+const eventAt = new Map();
+let latest = "";
+for (const f of frames) {
+  const e = play.frames.find((d) => d.frame_id === f && d.event)?.event;
+  if (e) latest = EVENT_LABELS[e] ?? e.replaceAll("_", " ");
+  eventAt.set(f, latest);
+}
+
+function show(time) {
+  t = Math.min(Math.max(time, first), last);
+  field.drawFrame(t);
+  slider.value = Math.floor(t) - first;
+  const label = eventAt.get(Math.floor(t));
+  clock.textContent = formatClock(t - play.meta.snap_frame) + (label ? ` · ${label}` : "");
+}
+
+// "+1.3 s" after the snap, "−0.5 s" before it (true minus sign)
+function formatClock(framesFromSnap) {
+  const seconds = Math.round(framesFromSnap) / tokens.defaults.fps;
+  const sign = seconds > 0 ? "+" : seconds < 0 ? "−" : "";
+  return `${sign}${Math.abs(seconds).toFixed(1)} s`;
+}
+
+// One step per screen refresh (usually 60 per second): advance t by the real time elapsed.
+let previous = null;
+function tick(now) {
+  if (!playing) return;
+  if (previous != null) show(t + ((now - previous) / 1000) * tokens.defaults.fps);
+  previous = now;
+  if (t >= last) { stop(); return; }
+  requestAnimationFrame(tick);
+}
+function start() {
+  if (t >= last) show(first);
+  playing = true; previous = null; button.textContent = "Pause";
+  requestAnimationFrame(tick);
+}
+function stop() { playing = false; button.textContent = "Play"; }
+
+function setView(name) {
+  const los = play.meta.los_x;
+  if (name === "full") field.setView(0, 120);
+  else field.setView(los - 15, los + 45);
+}
+
+button.addEventListener("click", () => (playing ? stop() : start()));
+slider.addEventListener("input", () => { stop(); show(first + Number(slider.value)); });
+document.querySelector("#theme").addEventListener("change", (e) => field.setTheme(e.target.value));
+document.querySelector("#detail").addEventListener("change", (e) => field.setDetail(e.target.value));
+document.querySelector("#view").addEventListener("change", (e) => setView(e.target.value));
+window.addEventListener("resize", () => show(t));
+
+document.querySelector("#theme").value = tokens.defaults.field_theme;
+setView("los");
+show(first);
+
+// A made-up play in the same shape the real extract will have. Offense (BUF) moves right
+// from its own 35. Each player: [jersey, x from the LOS, y, yards per frame in x, in y].
+function syntheticPlay() {
+  const los = 45, mid = 160 / 6, snap = 11, last = 60, passAt = 30, catchAt = 42;
+  const offense = [
+    [72, -1, mid - 2.4, 0.01, 0], [65, -1, mid - 1.2, 0.01, 0], [60, -1, mid, 0.01, 0],
+    [77, -1, mid + 1.2, 0.01, 0], [70, -1, mid + 2.4, 0.01, 0],
+    [17, -5, mid, -0.08, 0],          // QB drops back
+    [22, -7, mid + 1.8, 0.1, 0.12],   // RB
+    [88, -1, mid - 5, 0.45, -0.05],   // TE
+    [11, -1, 8.0, 0.8, 0.15],         // WR: go route (focal)
+    [13, -1.5, 38, 0.6, 0.25],
+    [14, -1, 47.5, 0.75, -0.1],
+  ];
+  const defense = [
+    [95, 1.3, mid - 4.5, -0.01, 0], [97, 1.3, mid - 1.5, -0.01, 0],
+    [93, 1.3, mid + 1.5, -0.01, 0], [91, 1.3, mid + 4.5, -0.01, 0],
+    [54, 5, mid - 6, 0.05, 0], [52, 5, mid, 0, 0], [44, 5, mid + 6, 0.05, 0.02],
+    [21, 1.2, 8, 0.78, 0.17],         // CB in press on No. 11 (focal)
+    [24, 6, 45.5, 0.7, -0.05],
+    [32, 13, 19, 0.35, -0.12], [29, 12, 36, 0.4, -0.1],
+  ];
+  const players = [
+    ...offense.map((p, i) => ({ nfl_id: 100 + i, team: "BUF", p })),
+    ...defense.map((p, i) => ({ nfl_id: 200 + i, team: "KC", p })),
+  ];
+  const at = ({ p: [, dx0, y0, vx, vy] }, f) => {
+    const t = Math.max(0, f - snap);
+    return { x: los + dx0 + vx * t, y: y0 + vy * t };
+  };
+  const qb = players.find((d) => d.p[0] === 17);
+  const wr = players.find((d) => d.p[0] === 11);
+  const cb = players.find((d) => d.p[0] === 21);
+
+  // As in the real data, every row of a frame carries that frame's event
+  const events = { [snap]: "ball_snap", [passAt]: "pass_forward", [catchAt]: "pass_outcome_caught" };
+  const frames = [];
+  for (let f = 1; f <= last; f++) {
+    const event = events[f] ?? null;
+    for (const d of players) {
+      frames.push({ nfl_id: d.nfl_id, frame_id: f, team: d.team, jersey_number: d.p[0],
+                    is_ball: false, event, ...at(d, f) });
+    }
+    // Ball: at the LOS before the snap, with the QB until the throw, in the air, then with No. 11
+    let ball;
+    if (f < snap) ball = { x: los - 0.1, y: mid };
+    else if (f <= passAt) ball = at(qb, f);
+    else if (f >= catchAt) ball = at(wr, f);
+    else {
+      const k = (f - passAt) / (catchAt - passAt), a = at(qb, passAt), b = at(wr, catchAt);
+      ball = { x: a.x + k * (b.x - a.x), y: a.y + k * (b.y - a.y) };
+    }
+    frames.push({ nfl_id: null, frame_id: f, team: null, jersey_number: null, is_ball: true,
+                  event, ...ball });
+  }
+  return {
+    meta: { posteam: "BUF", play_direction: "right", los_x: los, line_to_gain_x: los + 10,
+            snap_frame: snap, focal: [wr.nfl_id, cb.nfl_id] },
+    frames,
+  };
+}
+</script>
+</body>
+</html>

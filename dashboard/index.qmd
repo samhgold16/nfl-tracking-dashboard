@@ -1,0 +1,663 @@
+---
+title: "BUF @ KC · 2022 Week 6"
+format:
+  dashboard:
+    orientation: rows
+    scrolling: false
+    nav-buttons: []
+    css: style.css
+---
+
+```{ojs}
+//| output: false
+import { loadTokens, createField } from "./field.js"
+import { playStats, MPH_PER_YPS, MAX_SPEED } from "./play_stats.js"
+import { timerPlayhead, videoPlayhead, loadVideo } from "./playhead.js"
+import { makeCameras } from "./views.js"
+import { syntheticGame } from "./dev/synthetic.js"
+```
+
+```{ojs}
+//| output: false
+tokens = loadTokens("../visualization/tokens.json")
+
+// The data: dashboard/extract/game.json and one JSON file per play (or the synthetic plays)
+params = new URLSearchParams(location.search)
+synthetic = params.has("synthetic")
+fetchJSON = (url) => fetch(url).then((r) => {
+  if (!r.ok) throw new Error(`Could not load ${url}: ${r.status}`);
+  return r.json();
+})
+game = synthetic ? syntheticGame().game : fetchJSON("extract/game.json")
+// The Game page's yards race (null if the file is missing: the page says so)
+race = synthetic ? null : fetch("extract/game_race.json")
+  .then((r) => (r.ok ? r.json() : null))
+  .catch(() => null)
+sourceLine = synthetic ? tokens.text.source_line_synthetic : tokens.text.source_line
+```
+
+```{ojs}
+//| output: false
+// Brand colours as CSS variables (style.css uses var(--...)), straight from tokens.json
+brandColors = {
+  const c = tokens.color;
+  const vars = {
+    "--surface": c.surface, "--ink": c.ink, "--ink-2": c.ink_2,
+    "--offense": c.role.offense, "--defense": c.role.defense,
+    "--ball": c.ball, "--line-to-gain": c.line_to_gain,
+  };
+  for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
+  return vars;
+}
+```
+
+```{ojs}
+//| output: false
+// ---- the selected play -------------------------------------------------------------------
+play = synthetic
+  ? syntheticGame().plays[playId]
+  : fetchJSON(`extract/plays/${game.game_id}_${playId}.json`)
+stats = playStats(play.frames, play.meta.snap_frame)
+// Each player's tracking rows by frame (for the tooltip and the speed strip)
+playerFrames = d3.index(play.frames.filter((d) => !d.is_ball), (d) => d.nfl_id, (d) => d.frame_id)
+// The focal player: the play's fastest, or the player clicked on the field (click again to go
+// back). A click is remembered with its play, so picking another play resets it.
+mutable clicked = null
+focalId = clicked?.play_id === play.meta.play_id ? clicked.nfl_id : play.meta.fastest_nfl_id
+
+// The latest event at or before each frame, for the clock card and the scrubber marks
+// (events not listed, e.g. line_set, pass_arrived, first_contact, are left out)
+EVENT_LABELS = {
+  return {
+    ball_snap: "Snap", handoff: "Handoff", pass_forward: "Throw", pass_outcome_caught: "Catch",
+    pass_outcome_incomplete: "Incomplete", pass_outcome_interception: "Interception",
+    fumble: "Fumble", fumble_defense_recovered: "Recovered", fumble_offense_recovered: "Recovered",
+    qb_sack: "Sack", tackle: "Tackle", out_of_bounds: "Out of bounds", touchdown: "Touchdown",
+    touchback: "Touchback",
+  };
+}
+eventMarks = {
+  const firstRowOfFrame = new Map();
+  for (const d of play.frames) if (d.event && !firstRowOfFrame.has(d.frame_id)) firstRowOfFrame.set(d.frame_id, d.event);
+  return [...firstRowOfFrame]
+    .filter(([, e]) => e in EVENT_LABELS)
+    .map(([frame, e]) => ({ frame, label: EVENT_LABELS[e] }));
+}
+```
+
+```{ojs}
+//| output: false
+// ---- the film clip -----------------------------------------------------------------------
+// media/clips.csv lists each play's clip and snap_time_s, the video time of the snap. A play
+// without a loadable clip runs on the timer instead.
+// ?sync shows the video time under the scrubber, to read off snap_time_s.
+// ?clips=NAME reads media/NAME/clips.csv instead (a test folder).
+syncMode = params.has("sync")
+DEFAULT_SNAP_S = 2.0
+clipDir = ["media", (params.get("clips") ?? "").replace(/[^\w-]/g, "")].filter(Boolean).join("/")
+clips = synthetic ? [] : fetch(`${clipDir}/clips.csv`)
+  .then((r) => (r.ok ? r.text() : ""))
+  .then((text) => d3.csvParse(text, d3.autoType))
+  .catch(() => [])
+clip = clips.find((c) => c.game_id === play.meta.game_id && c.play_id === play.meta.play_id) ?? null
+video = clip ? loadVideo(`${clipDir}/${clip.file}`) : null
+```
+
+```{ojs}
+//| output: false
+// ---- the field ---------------------------------------------------------------------------
+field = createField(fieldSvg, tokens)
+
+fieldPlay = {
+  field.setPlay({ ...play, meta: { ...play.meta, focal: [focalId] } });
+  return play.meta.play_id;
+}
+fieldTheme = { field.setTheme(theme); return theme; }
+fieldClicks = {
+  field.onPlayerClick((id) => {
+    const again = clicked?.play_id === play.meta.play_id && clicked.nfl_id === id;
+    mutable clicked = again ? null : { play_id: play.meta.play_id, nfl_id: id };
+  });
+  return true;
+}
+
+// ---- hover tooltip: name, number and speed of the player under the pointer ---------------
+// One tooltip element on the page (position: fixed), placed over the hovered dot and kept on
+// it while the play runs (render calls showTooltip on every redraw).
+fieldTooltip = {
+  const tip = document.createElement("div");
+  tip.className = "field-tooltip";
+  tip.hidden = true;
+  document.body.append(tip);
+  invalidation.then(() => tip.remove());
+  return tip;
+}
+// The hovered player's nfl_id, in a plain object so that hovering re-runs no cells
+hover = { return { id: null }; }
+
+showTooltip = (time) => {
+  const p = hover.id == null ? null : play.players[hover.id];
+  const dot = p ? field.playerRect(hover.id) : null;
+  if (!dot || dot.width === 0) { fieldTooltip.hidden = true; return; }
+  const m = play.meta;
+  const frame = Math.min(Math.max(Math.floor(time), m.first_frame), m.last_frame);
+  const s = playerFrames.get(hover.id)?.get(frame)?.s;
+  const speed = s != null && s < MAX_SPEED ? fmt.mph(s) : "–";
+  const role = p.team === m.posteam ? "offense" : "defense";
+  fieldTooltip.innerHTML = `<div class="tt-name"><span class="dot dot-${role}"></span>${p.name}
+      <span class="tt-dim">#${p.jersey ?? ""}</span></div>
+    <div><span class="tt-dim">${p.team} ${p.position} ·</span> ${speed}</div>`;
+  fieldTooltip.hidden = false;
+  // Above the dot, kept inside the field card; below the dot if there's no room above
+  const box = fieldSvg.getBoundingClientRect();
+  const w = fieldTooltip.offsetWidth;
+  const h = fieldTooltip.offsetHeight;
+  const left = Math.min(Math.max(dot.left + dot.width / 2 - w / 2, box.left + 4), box.right - w - 4);
+  const top = dot.top - h - 6 >= box.top + 4 ? dot.top - h - 6 : dot.bottom + 6;
+  fieldTooltip.style.left = `${left}px`;
+  fieldTooltip.style.top = `${top}px`;
+}
+fieldHover = {
+  hover.id = null;            // a new play: nothing hovered yet
+  fieldTooltip.hidden = true;
+  field.onPlayerHover((id) => { hover.id = id; showTooltip(viewof t.value); });
+  return true;
+}
+
+// Switching pages pauses the film and hides the tooltip
+pageSwitch = {
+  const onSwitch = () => { video?.pause(); hover.id = null; fieldTooltip.hidden = true; };
+  document.addEventListener("shown.bs.tab", onSwitch);
+  invalidation.then(() => document.removeEventListener("shown.bs.tab", onSwitch));
+  return true;
+}
+
+// The card's size, updated whenever it changes (window resize, layout)
+fieldBox = Generators.observe((notify) => {
+  const ro = new ResizeObserver(([e]) => notify({ w: e.contentRect.width, h: e.contentRect.height }));
+  ro.observe(fieldSvg);
+  return () => ro.disconnect();
+})
+
+// Which part of the field to show (views.js), shaped like the field card
+fieldView = {
+  fieldPlay;
+  const aspect = fieldBox.h ? fieldBox.w / fieldBox.h : 2;
+  field.setCamera(makeCameras(play, tokens.field.geometry, aspect)[viewName]);
+  return viewName;
+}
+```
+
+```{ojs}
+//| output: false
+// ---- film / field split ------------------------------------------------------------------
+// The film is 16:9 but the field can take any shape (its camera follows the card), so the film
+// column gets the width that makes its video box 16:9 and the field takes the rest. Kept within
+// 30-65% of the row; anything left over shows as card background around the film.
+FILM_ASPECT = 16 / 9
+filmSplit = {
+  viewof t;   // re-run once each film panel is on the page (it waits for the play and its clip)
+  const row = fieldSvg.closest(".card").parentElement.parentElement;   // the Film | Field row
+  const [filmCard, fieldCard] = row.querySelectorAll(":scope > * > .card");
+  const fit = () => {
+    const frame = filmCard.querySelector(".film-frame");
+    if (!frame) return;
+    const card = filmCard.getBoundingClientRect();
+    const box = frame.getBoundingClientRect();
+    const gap = fieldCard.getBoundingClientRect().left - card.right;
+    // the video box keeps its height; its width becomes 16:9 of that, plus the card's padding
+    const width = box.height * FILM_ASPECT + (card.width - box.width);
+    const total = row.getBoundingClientRect().width - gap;
+    const filmWidth = Math.min(Math.max(width, 0.3 * total), 0.65 * total);
+    row.style.gridTemplateColumns = `${filmWidth}px minmax(0, 1fr)`;
+  };
+  const ro = new ResizeObserver(fit);   // the row only changes size with the window
+  ro.observe(row);
+  invalidation.then(() => ro.disconnect());
+  return true;
+}
+```
+
+```{ojs}
+//| output: false
+LEADERS_SHOWN = 5   // the extract keeps 10
+
+// ---- formatting ----------------------------------------------------------------------------
+fmt = {
+  return {
+    mph: (yps) => `${(yps * MPH_PER_YPS).toFixed(1)} mph`,
+    yds: (y) => `${y.toFixed(1)} yds`,
+    // "+1.3 s" after the snap, "−0.5 s" before it (true minus sign)
+    sinceSnap: (frames) => {
+      const s = Math.round(frames) / tokens.defaults.fps;
+      return `${s > 0 ? "+" : s < 0 ? "−" : ""}${Math.abs(s).toFixed(1)} s`;
+    },
+  };
+}
+
+// "G. Davis · BUF WR" with a dot in the player's role colour (offense / defense this play)
+who = (nflId) => {
+  const p = play.players[nflId];
+  if (!p) return "";
+  const role = p.team === play.meta.posteam ? "offense" : "defense";
+  return `<span class="dot dot-${role}"></span>${p.short} · ${p.team} ${p.position}`;
+}
+```
+
+```{ojs}
+//| output: false
+// ---- everything that changes with time: the field frame and the cards ---------------------
+// Runs on every screen refresh while playing. The field redraws every time (smooth motion);
+// the cards only when the whole frame changes (10 times a second).
+update = {
+  const m = play.meta;
+  const latestEvent = new Map();
+  let latest = "";
+  for (let f = m.first_frame; f <= m.last_frame; f++) {
+    const e = play.frames.find((d) => d.frame_id === f && d.event)?.event;
+    if (e && e in EVENT_LABELS) latest = EVENT_LABELS[e];
+    latestEvent.set(f, f < m.snap_frame ? "Before the snap" : latest);
+  }
+  const set = (key, value, note) => {
+    const tile = statsPanel.querySelector(`[data-stat="${key}"]`);
+    tile.querySelector(".stat-value").textContent = value;
+    tile.querySelector(".stat-note").innerHTML = note || "&nbsp;";
+  };
+  let lastK = null;
+  let lastPhase = null;
+
+  return (time) => {
+    const k = Math.floor(time);
+    if (k === lastK) return;
+    lastK = k;
+
+    set("clock", fmt.sinceSnap(time - m.snap_frame), latestEvent.get(k));
+    const now = stats.at(time);
+    set("fastest", now.fastest ? fmt.mph(now.fastest.speed) : "–",
+        now.fastest ? who(now.fastest.nfl_id) : "after the snap");
+    set("farthest", now.farthest ? fmt.yds(now.farthest.yards) : "–",
+        now.farthest ? who(now.farthest.nfl_id) : "after the snap");
+    const f = stats.player(focalId, time);
+    set("focal", f ? fmt.yds(f.yards) : "–", who(focalId));   // top speed: the strip below
+
+    // Leaderboard and description: before the play until its last frame, then after it
+    const phase = k >= m.last_frame ? "after" : "before";
+    if (phase === lastPhase) return;
+    lastPhase = phase;
+    const rows = (phase === "after" ? play.leaders_after : play.leaders_before).slice(0, LEADERS_SHOWN);
+    leaderCard.querySelector(".leaders-when").textContent =
+      phase === "after" ? "After this play" : "Before this play";
+    leaderCard.querySelector(".leaders-table").innerHTML = rows.map((r) => {
+      const p = play.players[r.nfl_id];
+      return `<tr><td class="num">${r.rank}</td><td>${p.short}</td><td class="dim">${p.team}</td>
+        <td class="num">${Math.round(r.yards).toLocaleString("en-US")} yds</td>
+        <td class="num dim">${(r.top_speed * MPH_PER_YPS).toFixed(1)} mph</td></tr>`;
+    }).join("");
+    const text = descriptionCard.querySelector(".description-text");
+    text.textContent = phase === "after" ? m.description : "The play's description appears at the whistle.";
+    text.classList.toggle("pending", phase !== "after");
+  };
+}
+
+render = {
+  fieldPlay; fieldView;
+  field.drawFrame(t);
+  update(t);
+  speedStrip?.move(t);
+  showTooltip(t);
+  return t;
+}
+
+// ---- the focal player's speed over the play: a strip under the stat tiles -----------------
+// The line is the player's speed (mph) at every frame; readings at or above the cap (spikes)
+// leave a gap. The dashed line is the snap, the dot the top speed after it (the number in the
+// Focal tile). A cursor follows the film. Fixed 0-24 mph scale, so players compare at a glance.
+speedStripBox = Generators.observe((notify) => {
+  const svg = statsPanel.querySelector(".speed-plot");
+  const ro = new ResizeObserver(([e]) => notify({ w: e.contentRect.width, h: e.contentRect.height }));
+  ro.observe(svg);
+  return () => ro.disconnect();
+})
+
+speedStrip = {
+  const m = play.meta;
+  const p = play.players[focalId];
+  const role = p?.team === m.posteam ? "offense" : "defense";
+  statsPanel.querySelector(".speed-who").innerHTML = p
+    ? `<span class="dot dot-${role}"></span>${p.short}` : "";
+  const { w, h } = speedStripBox;
+  const svg = d3.select(statsPanel.querySelector(".speed-plot"));
+  svg.selectAll("*").remove();
+  if (!w || !h) return null;
+
+  const track = playerFrames.get(focalId);
+  const points = d3.range(m.first_frame, m.last_frame + 1).map((f) => {
+    const s = track?.get(f)?.s;
+    return { f, mph: s != null && s < MAX_SPEED ? s * MPH_PER_YPS : null };
+  });
+  const margin = { l: 44, r: 10, t: 14, b: 4 };   // top: room for the "top" label
+  const x = d3.scaleLinear([m.first_frame, m.last_frame], [margin.l, w - margin.r]);
+  const y = d3.scaleLinear([0, 24], [h - margin.b, margin.t]);
+  const ink2 = tokens.color.ink_2;
+
+  for (const v of [10, 20]) {   // light gridlines, labelled on the left
+    svg.append("line").attr("x1", margin.l).attr("x2", w - margin.r).attr("y1", y(v)).attr("y2", y(v))
+      .attr("stroke", ink2).attr("stroke-opacity", 0.18);
+    svg.append("text").attr("x", margin.l - 6).attr("y", y(v)).attr("class", "speed-tick")
+      .attr("text-anchor", "end").attr("dominant-baseline", "middle").text(`${v} mph`);
+  }
+  svg.append("line").attr("x1", margin.l).attr("x2", w - margin.r).attr("y1", y(0)).attr("y2", y(0))
+    .attr("stroke", ink2).attr("stroke-opacity", 0.4);
+  svg.append("line").attr("x1", x(m.snap_frame)).attr("x2", x(m.snap_frame))
+    .attr("y1", margin.t).attr("y2", h - margin.b)
+    .attr("stroke", ink2).attr("stroke-dasharray", "2 3");
+  svg.append("path").datum(points)
+    .attr("d", d3.line().defined((d) => d.mph != null).x((d) => x(d.f)).y((d) => y(d.mph)))
+    .attr("fill", "none").attr("stroke", tokens.color.role[role]).attr("stroke-width", 2);
+
+  // Top speed after the snap (the Focal tile's "top"), with its value beside the dot
+  const best = d3.greatest(points.filter((d) => d.f >= m.snap_frame && d.mph != null), (d) => d.mph);
+  if (best) {
+    svg.append("circle").attr("cx", x(best.f)).attr("cy", y(best.mph)).attr("r", 3.5)
+      .attr("fill", tokens.color.role[role]);
+    // Above the dot (the line often plateaus beside it), kept inside the strip
+    const anchor = x(best.f) < margin.l + 30 ? "start" : x(best.f) > w - 40 ? "end" : "middle";
+    svg.append("text").attr("class", "speed-best")
+      .attr("x", x(best.f)).attr("y", y(best.mph) - 7)
+      .attr("text-anchor", anchor).attr("dominant-baseline", "auto")
+      .text(`top ${best.mph.toFixed(1)}`);
+  }
+
+  // The cursor: a line at the current time and a dot on the speed line
+  const cursor = svg.append("line").attr("y1", margin.t).attr("y2", h - margin.b)
+    .attr("stroke", tokens.color.ink).attr("stroke-width", 1.5);
+  const now = svg.append("circle").attr("r", 3).attr("fill", tokens.color.ink);
+  return {
+    move(time) {
+      const tc = Math.min(Math.max(time, m.first_frame), m.last_frame);
+      cursor.attr("x1", x(tc)).attr("x2", x(tc));
+      const d = points[Math.floor(tc) - m.first_frame];
+      now.attr("display", d?.mph == null ? "none" : null)
+        .attr("cx", x(tc)).attr("cy", d?.mph == null ? 0 : y(d.mph));
+    },
+  };
+}
+```
+
+# Play
+
+## {.toolbar}
+
+```{ojs}
+viewof playId = Inputs.select(game.plays.map((p) => p.play_id), {
+  label: "Play",
+  format: (id) => game.plays.find((p) => p.play_id === id).label,
+})
+viewof viewName = Inputs.select(new Map([["Follow the ball", "follow"], ["Around the line", "los"],
+                                          ["Whole field", "full"]]), {
+  label: "View",
+})
+// The labels shown; the values are field.js's theme names ("Simple" is the editorial theme)
+viewof theme = Inputs.radio(new Map([["Broadcast", "broadcast"], ["Simple", "editorial"]]), {
+  label: "Field",
+  value: tokens.defaults.field_theme,
+})
+```
+
+```{ojs}
+// The scoreboard at the snap, on the right of the toolbar
+scoreboard = {
+  const m = play.meta;
+  const ordinal = ["", "1st", "2nd", "3rd", "4th"][m.down] ?? "";
+  const team = (abbr, score) => html`<span class="sb-team ${abbr === m.posteam ? "sb-ball" : ""}">
+      <span class="sb-abbr">${abbr}</span><span class="sb-score">${score}</span></span>`;
+  return html`<div class="scoreboard">
+    ${team(m.away_team, m.away_score)}
+    ${team(m.home_team, m.home_score)}
+    <span class="sb-item sb-mono">Q${m.qtr} ${m.clock.replace(/^0(?=\d:)/, "")}</span>
+    <span class="sb-item">${ordinal} & ${m.ydstogo}</span>
+    <span class="sb-item sb-dim">at ${m.yrdln}</span>
+    <span class="sb-item sb-dim">Play ${m.play_index} of ${game.tracked_plays}</span>
+  </div>`;
+}
+```
+
+## Row
+
+### Column {width=50%}
+
+```{ojs}
+//| title: Film
+//| expandable: false
+viewof t = {
+  const m = play.meta;
+  const clock = { first: m.first_frame, last: m.last_frame, fps: tokens.defaults.fps,
+                  marks: eventMarks, invalidation };
+  let playhead, frame;
+  if (video) {
+    // The film drives the field. A missing snap_time_s gets a default and a visible warning.
+    const snapTime = clip.snap_time_s ?? DEFAULT_SNAP_S;
+    playhead = videoPlayhead({ ...clock, video, snapTime, snapFrame: m.snap_frame, sync: syncMode });
+    const warning = clip.snap_time_s == null
+      ? html`<span class="film-warning">snap_time_s missing in clips.csv · assuming ${DEFAULT_SNAP_S} s</span>`
+      : "";
+    frame = html`<div class="film-frame film-frame-video">${video}${warning}</div>`;
+  } else {
+    playhead = timerPlayhead({ ...clock, start: m.first_frame });
+    const note = clip ? `Could not load ${clipDir}/${clip.file}` : "No clip for this play";
+    frame = html`<div class="film-frame">
+      <span class="film-title">Film clip</span>
+      <span class="film-note">${note} · the field runs on a timer</span>
+    </div>`;
+  }
+  const panel = html`<div class="film">${frame}${playhead}</div>`;
+  // The panel's value is the playhead's: its "input" events bubble up through the panel
+  Object.defineProperty(panel, "value", { get: () => playhead.value });
+  return panel;
+}
+```
+
+### Column {width=50%}
+
+```{ojs}
+//| title: Field
+//| expandable: false
+fieldSvg = {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "field-svg");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Animated field: every player's position in the play");
+  return svg;
+}
+```
+
+## Row {height=212px}
+
+### Column {width=64%}
+
+```{ojs}
+//| title: This play, live
+//| expandable: false
+statsPanel = {
+  const tile = (key, label, mono = false) => `<div class="stat" data-stat="${key}">
+    <div class="stat-label">${label}</div>
+    <div class="stat-value${mono ? " mono" : ""}">–</div>
+    <div class="stat-note">&nbsp;</div></div>`;
+  return html`<div class="stats-panel">
+    <div class="stats">${[
+      tile("clock", "Since the snap", true),
+      tile("fastest", "Fastest"),
+      tile("farthest", "Farthest run"),
+      tile("focal", "Focal · click a dot"),
+    ].join("")}</div>
+    <div class="speed-strip">
+      <div class="speed-label"><div class="stat-label">Focal speed</div><div class="speed-who"></div></div>
+      <svg class="speed-plot" role="img" aria-label="The focal player's speed over the play"></svg>
+    </div>
+  </div>`;
+}
+```
+
+### Column {width=36%}
+
+```{ojs}
+//| expandable: false
+leaderCard = html`<div class="leaders">
+  <div class="leaders-head"><span class="panel-title">Game leaders · yards run after the snap</span>
+    <span class="leaders-when"></span></div>
+  <table class="leaders-table"></table>
+</div>`
+```
+
+## Row {height=50px}
+
+```{ojs}
+//| expandable: false
+descriptionCard = html`<div class="description">
+  <div class="description-text"></div>
+  <div class="source">${sourceLine}</div>
+</div>`
+```
+
+# Game
+
+## Row
+
+### Column {width=68%}
+
+```{ojs}
+//| expandable: false
+// ---- the whole game: the race for most yards run (extract/game_race.json) ------------------
+// Step lines of yards run after the snap, game to date, for the final top 5; the final leader
+// in ink. The x axis is the game clock. Dots on the axis are the plays with film: click one to
+// open it on the Play page; the selected play is the dashed line.
+raceChart = {
+  const wrap = html`<div class="race">
+    <div class="race-head"><div class="race-title"></div><div class="race-sub"></div></div>
+    <svg class="race-plot" role="img" aria-label="Yards run so far over the game, final top 5"></svg>
+    <div class="race-foot"><span class="race-key"><span class="race-key-dot"></span>Plays with film · click to open</span>
+      <span class="source">${sourceLine}</span></div>
+  </div>`;
+  const title = wrap.querySelector(".race-title");
+  if (!race) {
+    title.textContent = synthetic ? "The Game page uses the real extract" : "No extract/game_race.json yet";
+    wrap.querySelector(".race-sub").textContent = synthetic ? "" : "Run dashboard/build_extract.py to create it.";
+    return wrap;
+  }
+  const n = race.plays.length;
+  const leader = race.players[0];
+  const led = race.leaders.filter((ids) => ids.includes(leader.nfl_id)).length;
+  title.textContent = `${leader.short} led the game in yards run after ${led} of ${n} plays`;
+  wrap.querySelector(".race-sub").textContent =
+    "Yards run after the snap, game to date · final top 5 · x axis: game clock";
+
+  // Each runner's total after every play, carried forward (0 before the first play)
+  const end = Math.max(60, d3.max(race.plays, (q) => q.minute));
+  const runners = race.players.slice(0, 5).map((p) => {
+    let last = 0;
+    const pts = [{ minute: 0, yards: 0 }];
+    race.plays.forEach((q, i) => {
+      if (p.yards_so_far[i] != null) last = p.yards_so_far[i];
+      pts.push({ minute: q.minute, yards: last });
+    });
+    pts.push({ minute: end, yards: last });
+    return { p, pts, lead: p.nfl_id === leader.nfl_id };
+  });
+  const filmPlays = game.plays.map((g) => ({ ...g, minute: race.plays.find((q) => q.play_id === g.play_id)?.minute }))
+    .filter((g) => g.minute != null);
+
+  const svgEl = wrap.querySelector(".race-plot");
+  const draw = () => {
+    const { width: w, height: h } = svgEl.getBoundingClientRect();
+    const svg = d3.select(svgEl);
+    svg.selectAll("*").remove();
+    if (!w || !h) return;   // the Game page is hidden
+    const margin = { l: 52, r: 128, t: 18, b: 40 };
+    const x = d3.scaleLinear([0, end], [margin.l, w - margin.r]);
+    const y = d3.scaleLinear([0, leader.yards * 1.05], [h - margin.b, margin.t]).nice();
+    const ink = tokens.color.ink, ink2 = tokens.color.ink_2;
+
+    for (const v of y.ticks(5)) {
+      svg.append("line").attr("x1", margin.l).attr("x2", w - margin.r).attr("y1", y(v)).attr("y2", y(v))
+        .attr("stroke", ink2).attr("stroke-opacity", v === 0 ? 0.45 : 0.15);
+      svg.append("text").attr("class", "race-tick").attr("x", margin.l - 8).attr("y", y(v))
+        .attr("text-anchor", "end").attr("dominant-baseline", "middle").text(d3.format(",")(v));
+    }
+    svg.append("text").attr("class", "race-tick").attr("x", margin.l - 8).attr("y", margin.t - 10)
+      .attr("text-anchor", "end").text("yds");
+    [[0, "Kickoff"], [15, "Q2"], [30, "Q3"], [45, "Q4"], [60, "End"]].forEach(([v, label]) =>
+      svg.append("text").attr("class", "race-tick").attr("x", x(v)).attr("y", h - margin.b + 30)
+        .attr("text-anchor", "middle").text(label));
+    svg.append("line").attr("x1", x(30)).attr("x2", x(30)).attr("y1", margin.t).attr("y2", h - margin.b)
+      .attr("stroke", ink2).attr("stroke-dasharray", "2 3");
+    svg.append("text").attr("class", "race-tick").attr("x", x(30) + 5).attr("y", margin.t + 2)
+      .attr("dominant-baseline", "hanging").text("Half");
+
+    // The selected play
+    const sel = filmPlays.find((g) => g.play_id === playId);
+    if (sel) {
+      svg.append("line").attr("x1", x(sel.minute)).attr("x2", x(sel.minute))
+        .attr("y1", margin.t).attr("y2", h - margin.b)
+        .attr("stroke", ink).attr("stroke-opacity", 0.55).attr("stroke-dasharray", "5 3");
+    }
+
+    // The lines: others first, the leader on top
+    const line = d3.line().curve(d3.curveStepAfter).x((d) => x(d.minute)).y((d) => y(d.yards));
+    for (const r of [...runners].sort((a, b) => a.lead - b.lead)) {
+      svg.append("path").datum(r.pts).attr("d", line).attr("fill", "none")
+        .attr("stroke", r.lead ? ink : ink2).attr("stroke-opacity", r.lead ? 1 : 0.55)
+        .attr("stroke-width", r.lead ? 2.4 : 1.4);
+    }
+    // End labels, pushed apart so close finishes don't overlap
+    let previous = -Infinity;
+    for (const r of [...runners].sort((a, b) => b.p.yards - a.p.yards)) {
+      const yy = Math.max(y(r.p.yards), previous + 15);
+      previous = yy;
+      svg.append("text").attr("class", r.lead ? "race-label race-label-lead" : "race-label")
+        .attr("x", w - margin.r + 8).attr("y", yy).attr("dominant-baseline", "middle")
+        .text(`${r.p.short} ${d3.format(",.0f")(r.p.yards)}`);
+    }
+
+    // Plays with film: dots on the x axis; click one to open it on the Play page
+    for (const g of filmPlays) {
+      const selected = g.play_id === playId;
+      svg.append("circle").attr("class", "race-film").attr("cx", x(g.minute)).attr("cy", h - margin.b + 10)
+        .attr("r", selected ? 6 : 5)
+        .attr("fill", selected ? ink : tokens.color.surface).attr("stroke", ink).attr("stroke-width", 1.5)
+        .on("click", () => openPlay(g.play_id))
+        .append("title").text(`${g.label} · click to open`);
+    }
+  };
+  const ro = new ResizeObserver(draw);
+  ro.observe(svgEl);
+  invalidation.then(() => ro.disconnect());
+  return wrap;
+}
+
+// Open a play on the Play page (from the Game page's film dots)
+openPlay = (id) => {
+  const select = viewof playId;
+  select.value = id;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  document.querySelector('.navbar .nav-link[href="#play"]')?.click();
+}
+```
+
+### Column {width=32%}
+
+```{ojs}
+//| title: Final leaderboard · yards run after the snap
+//| expandable: false
+raceTable = {
+  if (!race) return html`<div class="race-empty">–</div>`;
+  const rows = race.players.map((p) => `<tr class="${p.rank === 1 ? "race-first" : ""}">
+    <td class="num">${p.rank}</td><td>${p.short}</td><td class="dim">${p.team} ${p.position}</td>
+    <td class="num">${Math.round(p.yards).toLocaleString("en-US")}</td>
+    <td class="num dim">${p.plays}</td>
+    <td class="num dim">${(p.top_speed * MPH_PER_YPS).toFixed(1)}</td></tr>`);
+  return html`<table class="leaders-table race-table">
+    <thead><tr><th></th><th>Player</th><th></th><th class="num">Yds</th><th class="num">Plays</th>
+      <th class="num">Top mph</th></tr></thead>
+    <tbody>${rows.join("")}</tbody></table>`;
+}
+```

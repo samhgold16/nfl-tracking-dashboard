@@ -1,0 +1,41 @@
+# environments
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# data and local databases (raw data lives in S3; never commit it)
+data/
+*.parquet
+*.duckdb
+*.duckdb.wal
+
+# credentials: never commit these
+*.pem
+.aws/
+.env
+credentials
+
+# macOS
+.DS_Store
+._*
+
+# extras
+data_process/data
+
+# AI assistant files: local Mac only, never on GitHub or EC2
+docs/ai/
+CLAUDE.md
+.claude/
+analytics/CLUSTER.md
+
+# videos (except the dashboard's five re-encoded clips, which the published site plays)
+*.mp4
+*.mov
+!dashboard/media/2022101610_*.mp4
+
+# quarto stuff
+/.quarto/
+/_site/
+dashboard/index.html
+dashboard/index_files/

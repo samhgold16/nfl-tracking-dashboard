@@ -1,0 +1,2 @@
+pyspark==4.3.0
+numpy  # pyspark.ml (MLlib) needs it on the driver: build_pass_model.py

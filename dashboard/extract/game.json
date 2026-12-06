@@ -1,0 +1,41 @@
+{
+ "game_id": 2022101610,
+ "season": 2022,
+ "week": 6,
+ "home_team": "KC",
+ "away_team": "BUF",
+ "home_score": 20,
+ "away_score": 24,
+ "tracked_plays": 133,
+ "pass_model": {
+  "plays": 130,
+  "correct": 92
+ },
+ "plays": [
+  {
+   "play_id": 79,
+   "play_index": 2,
+   "label": "Q1 14:22 \u00b7 BUF 2nd & 11 \u00b7 pass, 22 yds"
+  },
+  {
+   "play_id": 251,
+   "play_index": 9,
+   "label": "Q1 09:51 \u00b7 BUF 2nd & 6 \u00b7 run, 0 yds"
+  },
+  {
+   "play_id": 675,
+   "play_index": 23,
+   "label": "Q1 03:28 \u00b7 KC 3rd & 9 \u00b7 pass, 0 yds"
+  },
+  {
+   "play_id": 1182,
+   "play_index": 39,
+   "label": "Q2 11:44 \u00b7 KC 3rd & 10 \u00b7 pass, 42 yds"
+  },
+  {
+   "play_id": 2208,
+   "play_index": 71,
+   "label": "Q2 00:22 \u00b7 BUF 1st & 10 \u00b7 pass, 34 yds"
+  }
+ ]
+}
