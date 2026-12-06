@@ -6,7 +6,14 @@ EC2 cluster, and shown in a Quarto dashboard that plays game film next to a sync
 field animation with live statistics. The demo game is BUF @ KC, 2022 week 6
 (`game_id` 2022101610).
 
-**Live dashboard:** _URL coming soon_
+**Live dashboard:** [Github Pages](https://samhgold16.github.io/nfl-tracking-dashboard)
+
+## Preview
+
+![The dashboard's Play page: game film beside the 2D field, live stats and the game leaders](dashboard/preview.png)
+
+The Play page at the end of BUF's 22-yard pass (Q1 14:22): game film beside the synchronized
+2D field, live stats for the play, and the game leaderboard.
 
 ## Data
 
@@ -49,6 +56,7 @@ dashboard/
   playhead.js              the clock: drives the field from the film or a timer
   play_stats.js            live per-play stats (fastest player, farthest run, focal player)
   style.css                page styles
+  preview.png              screenshot of the Play page (shown in this README)
   build_extract.py         S3 -> extract/ (game.json, game_race.json, one JSON per play)
   extract/                 the data the page loads
   media/                   five film clips and clips.csv (each clip's snap time)

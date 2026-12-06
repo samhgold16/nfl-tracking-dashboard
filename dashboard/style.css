@@ -222,10 +222,17 @@ body, .quarto-dashboard {
 
 /* ---- field ------------------------------------------------------------------------------------ */
 
+.field-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+}
 .field-svg {
   display: block;
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
-  height: 100%;
 }
 
 /* ---- stat tiles: four columns split by thin rules ----------------------------------------------- */
@@ -311,17 +318,12 @@ body, .quarto-dashboard {
   color: var(--ink-2);
 }
 
-/* ---- description and source line -------------------------------------------------------------- */
+/* ---- description (under the field) and source line (under the leaders) -------------------------- */
 
-.description {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  height: 100%;
-}
 .description-text {
-  flex: 1;
-  font-size: 15px;
+  flex: 0 0 auto;
+  min-height: 2.5em;            /* two lines, so the field doesn't jump when it appears */
+  font-size: 14px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -331,6 +333,15 @@ body, .quarto-dashboard {
 .description-text.pending {
   color: var(--ink-2);
   font-style: italic;
+}
+.leaders {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.leaders .source {
+  margin-top: auto;
+  align-self: flex-end;
 }
 .source {
   font: 400 12px "DM Mono", monospace;

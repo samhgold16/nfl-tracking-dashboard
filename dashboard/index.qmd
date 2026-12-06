@@ -106,6 +106,7 @@ video = clip ? loadVideo(`${clipDir}/${clip.file}`) : null
 ```{ojs}
 //| output: false
 // ---- the field ---------------------------------------------------------------------------
+fieldSvg = fieldPanel.querySelector(".field-svg")
 field = createField(fieldSvg, tokens)
 
 fieldPlay = {
@@ -293,7 +294,7 @@ update = {
         <td class="num">${Math.round(r.yards).toLocaleString("en-US")} yds</td>
         <td class="num dim">${(r.top_speed * MPH_PER_YPS).toFixed(1)} mph</td></tr>`;
     }).join("");
-    const text = descriptionCard.querySelector(".description-text");
+    const text = fieldPanel.querySelector(".description-text");
     text.textContent = phase === "after" ? m.description : "The play's description appears at the whistle.";
     text.classList.toggle("pending", phase !== "after");
   };
@@ -462,12 +463,14 @@ viewof t = {
 ```{ojs}
 //| title: Field
 //| expandable: false
-fieldSvg = {
+// The field, with the play's description as a caption under it. The caption sits in this card,
+// not a row of its own, so it takes height from the field and not from the film beside it.
+fieldPanel = {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "field-svg");
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "Animated field: every player's position in the play");
-  return svg;
+  return html`<div class="field-panel">${svg}<div class="description-text"></div></div>`;
 }
 ```
 
@@ -506,15 +509,6 @@ leaderCard = html`<div class="leaders">
   <div class="leaders-head"><span class="panel-title">Game leaders · yards run after the snap</span>
     <span class="leaders-when"></span></div>
   <table class="leaders-table"></table>
-</div>`
-```
-
-## Row {height=50px}
-
-```{ojs}
-//| expandable: false
-descriptionCard = html`<div class="description">
-  <div class="description-text"></div>
   <div class="source">${sourceLine}</div>
 </div>`
 ```
