@@ -1,0 +1,88 @@
+/* report.css: brand styling for the report (report.qmd), matching the dashboard's style.css.
+   Colours are CSS variables that report.qmd sets from visualization/tokens.json, so no colour
+   value is written here. Fonts are the TTFs in visualization/fonts/. */
+
+@font-face { font-family: "Barlow"; font-weight: 400; src: url("../visualization/fonts/Barlow-Regular.ttf"); }
+@font-face { font-family: "Barlow"; font-style: italic; font-weight: 400; src: url("../visualization/fonts/Barlow-Italic.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 500; src: url("../visualization/fonts/Barlow-Medium.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 600; src: url("../visualization/fonts/Barlow-SemiBold.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 700; src: url("../visualization/fonts/Barlow-Bold.ttf"); }
+@font-face { font-family: "DM Mono"; font-weight: 400; src: url("../visualization/fonts/DMMono-Regular.ttf"); }
+
+/* ---- page and text ----------------------------------------------------------------------- */
+
+body {
+  font-family: "Barlow", sans-serif;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  background: var(--surface);
+  color: var(--ink);
+}
+h1, h2, h3, h4, .title {
+  font-family: "Barlow", sans-serif;
+  font-weight: 600;   /* tokens: font.weight.title = semibold */
+  color: var(--ink);
+}
+a {
+  color: var(--offense);
+}
+code {
+  font-family: "DM Mono", monospace;
+  color: var(--ink);
+}
+
+/* ---- title banner (title-block-banner: true) ---------------------------------------------- */
+
+.quarto-title-banner {
+  background: var(--ink) !important;
+  color: var(--surface) !important;
+}
+.quarto-title-banner .title,
+.quarto-title-banner .subtitle {
+  color: var(--surface) !important;
+}
+.quarto-title-meta-heading,
+#title-block-header .abstract .block-title {
+  color: var(--ink-2);
+  letter-spacing: 0.04em;
+}
+
+/* ---- table of contents -------------------------------------------------------------------- */
+
+/* Quarto's own rule for the active entry is "!important" with these selectors, so this matches them */
+.sidebar nav[role="doc-toc"] ul > li > a,
+.sidebar nav[role="doc-toc"] ul > li > ul > li > a {
+  color: var(--ink-2) !important;
+}
+.sidebar nav[role="doc-toc"] ul > li > a.active,
+.sidebar nav[role="doc-toc"] ul > li > ul > li > a.active {
+  color: var(--ink) !important;
+  font-weight: 600;
+  border-left-color: var(--ink) !important;
+}
+
+/* ---- figures and tables ------------------------------------------------------------------- */
+
+.figure-caption, figcaption, .quarto-float-caption {
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.table {
+  --bs-table-bg: transparent;
+  color: var(--ink);
+}
+.table > thead {
+  border-bottom: 1.5px solid var(--ink);
+}
+.table td, .table th {
+  font-variant-numeric: tabular-nums;
+}
+.figure img {
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+/* ---- references --------------------------------------------------------------------------- */
+
+#refs .csl-entry {
+  margin-bottom: 0.5em;
+}

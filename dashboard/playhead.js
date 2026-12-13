@@ -171,6 +171,7 @@ export function videoPlayhead({ video, snapTime, snapFrame, first, last, fps = 1
   const onPause = () => { ui.showPlaying(false); stopLoop(); update(); };
   const onKey = (e) => {
     if (e.target.closest?.("input, select, textarea")) return;
+    if (!el.offsetParent) return;   // the Play page is hidden (Game or Report page showing)
     if (e.key === " ") { e.preventDefault(); toggle(); }
     // ← and → step one tracking frame (0.1 s) back or forward
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

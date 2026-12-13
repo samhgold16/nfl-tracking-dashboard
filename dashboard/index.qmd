@@ -655,3 +655,12 @@ raceTable = {
     <tbody>${rows.join("")}</tbody></table>`;
 }
 ```
+
+# Report
+
+```{=html}
+<!-- The project report: report.qmd, rendered to report.html, shown in a frame that fills the
+     page, so it keeps its own contents list, numbered sections and references. (The comment
+     sits inside this block: as markdown it would count as text and shrink the row to fit.) -->
+<iframe class="report-frame" src="report.html" title="Project report"></iframe>
+```
