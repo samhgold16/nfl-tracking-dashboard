@@ -50,7 +50,11 @@ analytics/
     spark_cluster.ipynb    cluster smoke test, BUF @ KC leaderboard, query plans, pruning
     analytics_checks.ipynb checks on the analytics tables
 dashboard/
-  index.qmd                the dashboard (Quarto, Observable JS): Play and Game pages
+  index.qmd                the dashboard (Quarto, Observable JS): Play, Game and Report pages
+  report.qmd               the project report (shown in the Report page, also at dashboard/report.html)
+  references.bib           the report's sources (Chicago author-date)
+  report.css               report styles
+  report_figures/          the report's charts (from the presentation)
   field.js                 draws the field and players of one frame into an SVG (D3)
   views.js                 camera views: whole field, around the line, follow the ball
   playhead.js              the clock: drives the field from the film or a timer
@@ -132,6 +136,8 @@ a local copy of the data with `--base`.
   player. The game leaderboard (yards run after the snap) updates before and after each play.
 - **Game page:** a race for the most yards run over every play of the game, plus the final
   leaderboard.
+- **Report page:** the project report (`report.qmd`): introduction, data and methods, results,
+  future work, code availability and references.
 
 Preview it locally from the repo root:
 

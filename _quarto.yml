@@ -1,5 +1,5 @@
 # Quarto project at the repo root, so the dashboard can load ../visualization/ (tokens, fonts).
-# Only the dashboard is rendered; notebooks and docs are left alone. The site is built into
+# Only the dashboard and its report are rendered; notebooks and docs are left alone. The site is built into
 # _site/ (published to GitHub Pages by .github/workflows/publish.yml); `resources` lists the
 # files the page loads at runtime, which Quarto copies into _site/ next to the rendered page.
 project:
@@ -7,6 +7,7 @@ project:
   output-dir: _site
   render:
     - dashboard/index.qmd
+    - dashboard/report.qmd            # the Report page (index.qmd shows it in a frame)
   resources:
     - index.html                      # the site root: redirects to dashboard/
     - dashboard/field.js
