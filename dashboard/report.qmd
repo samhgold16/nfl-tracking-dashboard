@@ -96,6 +96,7 @@ dashboard, is available on GitHub at
 ## AI Usage
 
 AI was used to supplement the project in the following ways:
+
 - To set up the Quarto dashboard template from scratch and organize information
 - To write the 2D field visualization and three camera views with D3 and JavaScript
 - To create the script to sync the game videos with the tracking data and 2D visualization
